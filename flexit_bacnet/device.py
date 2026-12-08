@@ -19,6 +19,14 @@ DEVICE_NAMES = {
 AIR_FILTER_REPLACE_TIMER_RESET_NAME_SUFFIX = "'FilRpcRst"
 AIR_FILTER_REPLACE_TIMER_RESET_CANDIDATES = (609, 613)
 
+# Maintenance alarm code (for example, 1020.0)
+MAINTENANCE_ALARM_CODE = bacnet.DeviceProperty(bacnet.ObjectType.ANALOG_VALUE, 130)
+AIR_FILTER_ALARM_CODE = 1020
+
+# Maintenance alarm acknowledgement
+MAINTENANCE_ALARM_ACKNOWLEDGE = bacnet.DeviceProperty(bacnet.ObjectType.MULTI_STATE_VALUE, 341)
+MAINTENANCE_ALARM_ACKNOWLEDGE_TRIGGER = 2
+
 
 class FlexitBACnet:
     def __init__(
@@ -850,6 +858,22 @@ class FlexitBACnet:
         """
         device_property = self._air_filter_reset_property or self._prop_map.AIR_FILTER_REPLACE_TIMER_RESET
         await self._set_value(device_property, self._prop_map.AIR_FILTER_REPLACE_TIMER_RESET_TRIGGER)
+
+    async def reset_filter(self) -> None:
+        """Sets the air filter operating time to 0. Use after you replace the air filters.
+
+        If the "Time to replace air filter" alarm is active, also acknowledges the alarm.
+        """
+        state = await self.bacnet.read_multiple([MAINTENANCE_ALARM_CODE])
+        alarm_code = dict(state.get(MAINTENANCE_ALARM_CODE.object_identifier, ())).get(bacnet.ReadValue.PRESENT_VALUE)
+
+        await self.bacnet.write(self._prop_map.AIR_FILTER_OPERATING_TIME, 0.0)
+
+        # A float (for example, 1020.0), or a PropertyError if the unit does not have the object
+        if isinstance(alarm_code, (int, float)) and alarm_code == AIR_FILTER_ALARM_CODE:
+            await self.bacnet.write(MAINTENANCE_ALARM_ACKNOWLEDGE, MAINTENANCE_ALARM_ACKNOWLEDGE_TRIGGER)
+
+        await self.update()
 
     # Domestic Hot Water (DHW), heat pump and space heating - EcoNordic only.
     # Nordic units have none of these objects: the getters read None and the
